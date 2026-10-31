@@ -79,3 +79,9 @@ LLM candidates: `qwen2.5:3b-instruct-q4_K_M` (primary), `llama3.2:1b-instruct-q4
 
 - Voice barge-in (interrupting the assistant by speaking) needs echo cancellation or headphones.
 - Anthropic provider is written against a mocked client; live test waits for a key.
+
+## Step 1 notes (2026-10-31)
+
+- Microphone is stored by name plus host API in gitignored `config/user_settings.json`, because PortAudio indices change when devices are plugged in.
+- Your WASAPI microphone entry rejects 16 kHz in shared mode. The mic opens it with Windows `auto_convert`, so frames arrive at 16 kHz without our resampler. A scipy resampler remains as the last fallback.
+- The emergency stop listener uses `RegisterHotKey` on its own thread. Callbacks run immediately on that thread; the mic registers `stop()` so capture ends without waiting for a poll.

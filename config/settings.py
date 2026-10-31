@@ -19,6 +19,9 @@ from dotenv import dotenv_values
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ENV_FILE = PROJECT_ROOT / ".env"
+# Non-secret choices made interactively (microphone, later voice) live here so
+# scripts can update them without ever touching .env.
+DEFAULT_USER_FILE = PROJECT_ROOT / "config" / "user_settings.json"
 MASK = "***"
 
 LLM_PROVIDERS = ("ollama", "anthropic")
@@ -68,6 +71,9 @@ class Settings:
     tts_provider: str
     tts_voice: str
     sample_rate: int
+    audio_input_device: str
+    audio_input_hostapi: str
+    audio_block_ms: int
     vad_silence_ms: int
     vad_max_utterance_s: int
     emergency_hotkey: str
@@ -122,16 +128,21 @@ def _resolve_dir(raw: str) -> Path:
 def load_settings(
     env_file: Path | None = DEFAULT_ENV_FILE,
     environ: Mapping[str, str] | None = None,
+    user_file: Path | None = DEFAULT_USER_FILE,
 ) -> Settings:
-    """Build Settings from the .env file overlaid with the process environment.
+    """Build Settings from, lowest to highest priority: defaults, the user
+    settings JSON, the .env file, the process environment.
 
     ``environ`` defaults to ``os.environ``; tests pass an explicit mapping.
     """
+    from config.user_settings import load_user_settings
+
+    user_values = load_user_settings(user_file) if user_file is not None else {}
     file_values: dict[str, str] = {}
     if env_file is not None and env_file.exists():
         file_values = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
     process_values = os.environ if environ is None else environ
-    env: dict[str, str] = {**file_values, **process_values}
+    env: dict[str, str] = {**user_values, **file_values, **process_values}
 
     settings = Settings(
         llm_provider=_get_str(env, "LLM_PROVIDER", "ollama").lower(),
@@ -145,6 +156,9 @@ def load_settings(
         tts_provider=_get_str(env, "TTS_PROVIDER", "kokoro").lower(),
         tts_voice=_get_str(env, "TTS_VOICE", "af_heart"),
         sample_rate=_get_int(env, "AUDIO_SAMPLE_RATE", 16000),
+        audio_input_device=_get_str(env, "AUDIO_INPUT_DEVICE", ""),
+        audio_input_hostapi=_get_str(env, "AUDIO_INPUT_HOSTAPI", ""),
+        audio_block_ms=_get_int(env, "AUDIO_BLOCK_MS", 20),
         vad_silence_ms=_get_int(env, "VAD_SILENCE_MS", 700),
         vad_max_utterance_s=_get_int(env, "VAD_MAX_UTTERANCE_S", 15),
         emergency_hotkey=_get_str(env, "EMERGENCY_HOTKEY", "ctrl+alt+q").lower(),
@@ -171,6 +185,8 @@ def _validate(s: Settings) -> None:
         raise SettingsError("WAKE_WORD_THRESHOLD must be between 0 and 1 (exclusive)")
     if s.sample_rate != 16000:
         raise SettingsError("AUDIO_SAMPLE_RATE must be 16000; the wake word, VAD and STT models require it")
+    if not 10 <= s.audio_block_ms <= 100:
+        raise SettingsError("AUDIO_BLOCK_MS must be between 10 and 100")
     if s.vad_silence_ms < 100:
         raise SettingsError("VAD_SILENCE_MS must be at least 100")
     if s.vad_max_utterance_s < 1:

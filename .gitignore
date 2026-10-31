@@ -22,3 +22,6 @@ logs/*
 .idea/
 Thumbs.db
 desktop.ini
+
+# Machine-local non-secret choices (microphone etc.)
+config/user_settings.json
