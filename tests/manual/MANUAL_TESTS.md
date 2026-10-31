@@ -23,3 +23,15 @@ Each step adds its own section. Run from the project root with the venv active.
 | 1.5 | Run again, press Ctrl+Alt+Q | prints `Stopped by: emergency hotkey ctrl+alt+q` and `Mic released cleanly: True` |
 | 1.6 | Run again without `--select` | no prompt; the saved mic is used |
 | 1.7 | Open `logs/app.log` | `mic open` line names the device and `rate=16000 Hz`; no audio files in `logs/` |
+
+## Step 2: wake word
+
+| # | Action | Pass when |
+|---|---|---|
+| 2.1 | `python -m scripts.download_models --wake` (once, needs internet) | files listed under `models/openwakeword/`, ends with `Done.` |
+| 2.2 | `python -m scripts.check_wake_word`, say the phrase 10 times at normal volume, pausing 3 s between | at least 9 `WAKE` lines |
+| 2.3 | Say it from across the room | note how many of 5 are detected (informational) |
+| 2.4 | `python -m scripts.check_wake_word --seconds 120` while silent or talking about other things | `detections 0` |
+| 2.5 | Read the summary line | inference mean under 20 ms; `Mic released cleanly: True` |
+| 2.6 | Stop one run with Ctrl+C and one with Ctrl+Alt+Q | both print `Mic released cleanly: True` |
+| 2.7 | If misses are frequent, retry 2.2 with `--threshold 0.35`; if false wakes occur, try `0.6` | record the best value for `WAKE_WORD_THRESHOLD` |

@@ -85,3 +85,11 @@ LLM candidates: `qwen2.5:3b-instruct-q4_K_M` (primary), `llama3.2:1b-instruct-q4
 - Microphone is stored by name plus host API in gitignored `config/user_settings.json`, because PortAudio indices change when devices are plugged in.
 - Your WASAPI microphone entry rejects 16 kHz in shared mode. The mic opens it with Windows `auto_convert`, so frames arrive at 16 kHz without our resampler. A scipy resampler remains as the last fallback.
 - The emergency stop listener uses `RegisterHotKey` on its own thread. Callbacks run immediately on that thread; the mic registers `stop()` so capture ends without waiting for a poll.
+
+## Step 2 notes (2026-10-31)
+
+- Wake model files live in `models/openwakeword/` (gitignored), fetched once by `scripts/download_models.py --wake`. That download also brings `silero_vad.onnx`, which step 3 reuses.
+- `WAKE_WORD_MODEL` accepts a pretrained name or a path to a custom `.onnx`; the spoken phrase shown to the user is derived from the file name. For the custom phrase in step 9, the output file should be named `hey_prism.onnx` so the derived phrase reads "hey prism".
+- The 2 s refractory period is measured in audio time, not wall time, and the model is reset after each detection so one utterance fires once.
+- Measured on this laptop: inference 4.6 to 5.5 ms mean per 80 ms chunk; model load 5.6 to 7.3 s, mostly the openwakeword import. Step 7 should load it once at startup, in parallel with the other models.
+- Offline check with synthetic Windows voices: both "hey jarvis" samples detected (0.93, 0.83), four other phrases, silence and noise all below 0.08.

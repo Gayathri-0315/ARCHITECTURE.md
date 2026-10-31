@@ -81,6 +81,7 @@ def test_run_selftest_and_formatting(monkeypatch):
     results = run_selftest(settings())
     names = [r.name for r in results]
     assert names == [
+        "wake_model",
         "python",
         "settings",
         "log_dir",
@@ -93,6 +94,15 @@ def test_run_selftest_and_formatting(monkeypatch):
     text = format_results(results)
     assert "[PASS] python" in text
     assert "anthropic_key=not set" in text
+
+
+def test_wake_model_check_missing_is_warning(tmp_path: Path):
+    from app.selftest import check_wake_model
+
+    r = check_wake_model(settings(MODELS_DIR=str(tmp_path)))
+    assert r.status == "WARN" and "download_models --wake" in r.detail
+    r = check_wake_model(settings(WAKE_WORD_MODEL="hey_siri"))
+    assert r.status == "FAIL"
 
 
 def test_has_failures_ignores_optional_checks():

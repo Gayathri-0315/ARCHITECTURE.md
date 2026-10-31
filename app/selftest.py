@@ -111,8 +111,23 @@ def check_ollama_loopback(settings: Settings, listeners: Iterable[tuple[str, int
     return CheckResult("ollama_loopback", verdict, message, required=True if not verdict else required)
 
 
+def check_wake_model(settings: Settings) -> CheckResult:
+    from voice.wake_word.models import WakeModelError, resolve_wake_model
+
+    try:
+        spec = resolve_wake_model(settings.wake_word_model, settings.models_dir)
+    except WakeModelError as exc:
+        return CheckResult("wake_model", False, str(exc))
+    missing = spec.missing_files()
+    if missing:
+        hint = "run: python -m scripts.download_models --wake" if spec.pretrained else f"missing {spec.model_path}"
+        return CheckResult("wake_model", False, f"{', '.join(p.name for p in missing)} not found; {hint}", required=False)
+    return CheckResult("wake_model", True, f"{spec.model_path.name} (say '{spec.display_phrase}')")
+
+
 def run_selftest(settings: Settings, require_ollama: bool = False) -> list[CheckResult]:
     return [
+        check_wake_model(settings),
         check_python(),
         check_settings(settings),
         check_dir_writable("log_dir", settings.log_dir),
