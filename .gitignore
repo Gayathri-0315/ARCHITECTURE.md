@@ -1,0 +1,24 @@
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Downloaded model files and runtime output
+models/*
+!models/.gitkeep
+logs/*
+!logs/.gitkeep
+*.wav
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

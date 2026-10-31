@@ -1,0 +1,26 @@
+[project]
+name = "ai-desktop-assistant"
+version = "0.1.0"
+description = "Security-first, Siri-like desktop voice assistant for Windows. Phase 1: offline voice loop."
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "python-dotenv>=1.0",
+    "numpy>=1.26",
+    "sounddevice>=0.4.6",
+    "onnxruntime>=1.17",
+    "openwakeword>=0.6",
+    "faster-whisper>=1.0",
+    "ollama>=0.3",
+    "kokoro-onnx>=0.4",
+    "piper-tts>=1.2",
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=0.40"]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
