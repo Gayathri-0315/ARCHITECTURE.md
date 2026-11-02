@@ -1247,7 +1247,7 @@ A small floating overlay that gives the assistant a visible presence on the desk
 
 The UI is an original design. It uses our own name, colors and assets. No Apple logos, trademarks, or the word "Siri".
 
-The UI is a **display and approval surface only**. It has no authority over the computer.
+The UI is a **display and approval surface only**. It has no authority over the computer. In Phase 1 it is display-only: the only message it sends is `stop_request`.
 
 ---
 
@@ -1255,62 +1255,112 @@ The UI is a **display and approval surface only**. It has no authority over the 
 
 | Property | Specification |
 |---|---|
-| Shape | Black pill-shaped capsule that expands and contracts |
-| Position | Top-center of the primary screen |
-| Window | Frameless, transparent, always on top, no taskbar icon |
-| Idle behavior | Tiny pill, nearly invisible, click-through |
-| Background | Translucent blurred glass (Windows Acrylic/Mica) |
-| Details | Soft inner highlight, subtle border, soft shadow |
-| Glow | Animated flowing gradient (purple, blue, pink, cyan) around the edges |
-| Motion | Spring-style transitions between sizes and states |
-| Frame rate | Target 60 fps |
+| Shape | Black pill-shaped capsule that expands and contracts; about 120x34 px when idle |
+| Position | Top-center of the primary screen, a few pixels below the top edge |
+| Window | Fixed-size transparent canvas (the OS window is never resized during animation); frameless, always on top, no taskbar icon (`WS_EX_TOOLWINDOW`), never takes focus (`WS_EX_NOACTIVATE`), DPI aware |
+| Idle behavior | Tiny pill, click-through (`WS_EX_TRANSPARENT`); when active, clickable only inside the pill (window mask) |
+| Background | Windows Acrylic clipped to the pill, time-boxed to about one day; fallback is translucent dark glass |
+| Details | Soft inner highlight, thin border, soft shadow |
+| Glow | Original blurred conic-gradient image (purple, blue, pink, cyan) behind the pill, so only its edges show. Flow = rotation, pulse = scale/opacity, swirl = faster rotation. Hidden and stopped when idle |
+| Motion | QML `SpringAnimation` on the pill's size inside the GPU scene graph |
+| Frame rate | Target 60 fps; animations stopped while idle |
 
 ---
 
 ### 30.3 UI States
 
+**Phase 1 states**
+
 | State | Appearance | Content |
 |---|---|---|
-| Idle | Tiny pill, minimal glow | Nothing |
-| Listening | Pill expands, glow pulses | Waveform reacting to microphone level |
-| Thinking | Glow swirls | Short text, e.g. "Working on it" |
-| Speaking | Waveform animates | Short response text |
-| Task running | Expanded card | Task title, step list (done / in progress / pending), "Security: Protected" |
-| Approval | Expanded card, highlighted | Action summary, affected resources, risk level, [Review] [Confirm] [Cancel] |
-| Error | Card with warning color | Plain explanation and next options |
-| Stop | Always visible during activity | STOP button |
+| Starting | Idle pill, amber dot | Models are warming up |
+| Idle | Tiny pill, green "Ready" dot, no glow, click-through | Nothing else |
+| Listening | Pill expands, glow pulses | Waveform from `audio_level` |
+| Transcribing | Expanded | "You said: ..." (appears when STT finishes; faster-whisper is not streaming) |
+| Thinking | Glow swirls | Short status text, e.g. "Thinking..." |
+| Speaking | Card, waveform animates | Reply text, one sentence at a time, shown when that sentence's audio starts |
+| Error | Card with warning color | One plain sentence, e.g. "Ollama is not running." |
 
-The UI never shows the LLM's private reasoning. It shows only safe operational summaries: current task, current step, completed and pending steps, security status, approval requests, errors, and verification results.
+Always visible while active (any state except Idle and Starting):
+
+- Data badge: "Offline - Local" when `LLM_PROVIDER=ollama`, otherwise "Cloud LLM".
+- Safety badge: "No actions - Local only" in Phase 1. The text lives in one constants module and changes to "Security: Protected" only when the security engine exists.
+- STOP button.
+- Latency strip for the last turn: STT (`stt_ms`), LLM first token (`llm_first_token_ms`), TTS start (`tts_start_ms`), Total (`response_ms`).
+
+**Later phases**
+
+| State | Appearance | Content |
+|---|---|---|
+| Task running | Expanded card | Task title, step list (done / in progress / pending), security status |
+| Approval | Expanded card, highlighted | Action summary, affected resources, risk level, [Review] [Confirm] [Cancel] |
+
+The UI never shows the LLM's private reasoning. It shows only safe operational summaries.
 
 ---
 
 ### 30.4 UI Security Rules
 
 1. **Display only.** The UI shows state sent by the backend. It never executes commands, tools, or file operations.
-2. **Only user choices go back.** The UI may send only `approval_response` (confirm or cancel) and `stop_request`.
-3. **Separate process.** The UI runs as its own process and talks to the backend over a local-only channel (local socket or named pipe, never exposed to the network).
-4. **Trusted approvals.** Confirmation for moderate and high-risk actions comes only from this UI or a keyboard shortcut. It can never come from text generated by the LLM, a web page, or a file.
-5. **Approval is bound to the exact action.** Each approval request carries a unique ID and a hash of the exact action. A confirmation is valid only for that ID and expires after a short time.
-6. **Prohibited actions cannot be approved.** The UI never offers a Confirm button for prohibited operations.
-7. **Untrusted text is displayed as plain text.** Content from files, web pages, or terminal output is escaped and never rendered as UI controls.
-8. **Emergency stop is independent.** The global keyboard shortcut is handled by a separate listener and works even if the UI freezes. The STOP button and the voice command are secondary.
-9. **No secrets on screen.** Redact API keys, tokens, and passwords before anything is displayed.
+2. **Only user choices go back.** Phase 1: only `stop_request`. Later phases add `approval_response`. Typed input for demos goes into the backend terminal, never the UI.
+3. **Separate process, local channel.** The backend runs a WebSocket server bound to `127.0.0.1` on an OS-assigned port. Each session has a random token (`secrets.token_urlsafe(32)`), passed to a UI the backend launches via stdin (never the command line) and written with the port to `%LOCALAPPDATA%\AI-Desktop-Assistant\session.json`. The token is sent in the `Authorization` header and compared with `hmac.compare_digest`. Any handshake with an `Origin` header is rejected (browsers always send one). One client at a time. Inbound frames are capped at 1 KB.
+4. **Failure isolation.** The voice loop publishes through a bounded, non-blocking queue; if no UI is connected or the queue is full, events are dropped. A dead or frozen UI never blocks the loop. If the backend dies, the UI detects it by WebSocket ping (about 5 s), shows an error, goes idle and reconnects with backoff.
+5. **Trusted approvals.** Confirmation for moderate and high-risk actions comes only from this UI or a keyboard shortcut. It can never come from text generated by the LLM, a web page, or a file.
+6. **Approval is bound to the exact action.** Each approval request carries a unique ID and a hash of the exact action. A confirmation is valid only for that ID and expires after a short time.
+7. **Prohibited actions cannot be approved.** The UI never offers a Confirm button for prohibited operations.
+8. **All received text is plain text.** Every QML `Text` uses `textFormat: Text.PlainText`; a test enforces this.
+9. **Emergency stop is independent.** `Ctrl+Alt+Q` is handled by `security/emergency_stop.py` and works even if the UI is closed or frozen. The STOP button calls the same cancel path.
+10. **No secrets on screen, no transcripts in UI logs.** Redact keys and tokens before display; the UI never logs transcript or reply text.
 
 ---
 
 ### 30.5 Event Schema (Backend and UI)
 
-Messages are small JSON objects sent over the local channel.
+Messages are small JSON objects. Both sides validate them with the same Python module, `app/events.py`. Every message carries `v` (schema version, currently 1) and `seq` (increasing integer). Unknown types and unknown fields are rejected.
 
-**Backend to UI**
+**Backend to UI (Phase 1)**
 
 ```json
-{ "type": "state_change", "state": "listening" }
+{ "v": 1, "seq": 1, "type": "state_change", "state": "listening" }
+```
+
+`state` is one of `starting`, `idle`, `listening`, `transcribing`, `thinking`, `speaking`, `error`.
+
+```json
+{ "v": 1, "seq": 2, "type": "audio_level", "level": 0.62 }
+```
+
+`level` is 0..1, NaN rejected, sent at most about 30 times a second.
+
+```json
+{ "v": 1, "seq": 3, "type": "transcript", "turn_id": 4, "text": "what time is it" }
 ```
 
 ```json
-{ "type": "audio_level", "level": 0.62 }
+{ "v": 1, "seq": 4, "type": "reply_text", "turn_id": 4, "index": 0, "text": "It is ten past three." }
 ```
+
+Text fields are capped at 500 characters.
+
+```json
+{ "v": 1, "seq": 5, "type": "latency", "turn_id": 4, "stt_ms": 410, "llm_first_token_ms": 380, "tts_start_ms": 220, "total_ms": 1650 }
+```
+
+`total_ms` is `response_ms` (speech end to first audio). Values in the example are illustrative.
+
+```json
+{ "v": 1, "seq": 6, "type": "error", "code": "llm_unavailable", "message": "Ollama is not running." }
+```
+
+**UI to Backend (Phase 1)**
+
+```json
+{ "type": "stop_request", "source": "button" }
+```
+
+`source` is `button` from the UI. The hotkey and voice stop do not go through the UI.
+
+**Later phases**
 
 ```json
 {
@@ -1319,7 +1369,6 @@ Messages are small JSON objects sent over the local channel.
   "title": "Fix my Python project",
   "steps": [
     { "label": "Project identified", "status": "done" },
-    { "label": "Relevant files inspected", "status": "done" },
     { "label": "Preparing safe modification", "status": "in_progress" },
     { "label": "Running tests", "status": "pending" }
   ],
@@ -1341,32 +1390,22 @@ Messages are small JSON objects sent over the local channel.
 ```
 
 ```json
-{ "type": "error", "message": "Tests failed after 3 attempts", "options": ["retry", "explain", "cancel"] }
-```
-
-**UI to Backend**
-
-```json
 { "type": "approval_response", "approval_id": "a-7f3c", "decision": "confirm" }
 ```
 
-```json
-{ "type": "stop_request", "source": "button" }
-```
-
-`source` can be `button`, `hotkey`, or `voice`.
-
 ---
 
-### 30.6 Technology Options
+### 30.6 Technology Decision
+
+**Chosen (2026-11-02): PySide6 (`PySide6-Essentials`) with Qt Quick / QML.**
 
 | Option | Pros | Cons |
 |---|---|---|
-| **PySide6 (Qt)** | Stays in Python, lightweight, good native window control | Glass blur and glow take more effort |
-| **Electron** | Easiest glassmorphism, glow and smooth animation with web tech, large ecosystem | Higher RAM use, larger install |
-| **Tauri** | Small and fast, web-tech visuals, low memory | Needs Rust, smaller ecosystem |
+| **PySide6 + Qt Quick** (chosen) | One process, GPU scene graph, built-in spring animation, animations can stop fully when idle, shares the Python event schema with the backend, installs into the existing venv | Glass blur needs Win32 calls |
+| Electron | Easiest styling | Several processes, highest RAM |
+| Tauri | Lowest runtime RAM | Needs the Rust and MSVC toolchains (not installed, several GB of disk) |
 
-**Decision:** evaluate with a small prototype before committing. Whichever is chosen, the UI stays a separate process that talks to the Python backend through the event schema above.
+Windows Acrylic blurs the whole window rectangle in any framework, so it must be clipped to the pill. This is time-boxed to about one day; if it is not convincing, the UI uses translucent dark glass instead and the result is reported. Idle CPU and RAM are measured and reported, not estimated.
 
 ---
 
@@ -1374,35 +1413,41 @@ Messages are small JSON objects sent over the local channel.
 
 ```text
 app/
+├── events.py               # Event schema + validation, shared by backend and UI
+├── event_server.py         # WebSocket server: 127.0.0.1, token, Origin check, bounded queue
 └── ui/
-    ├── main_ui.py              # UI process entry point
-    ├── window.py               # Frameless, transparent, always-on-top window
-    ├── states.py               # State machine for UI states
-    ├── animations.py           # Spring transitions and glow animation
-    ├── widgets/
-    │   ├── waveform.py
-    │   ├── step_list.py
-    │   ├── approval_card.py
-    │   └── stop_button.py
-    ├── ipc_client.py           # Local channel to backend (receives events, sends choices)
-    ├── mock_events.py          # Fake events for prototype testing
-    └── assets/                 # Original icons, fonts, gradients
+    ├── __main__.py         # python -m app.ui [--mock] [--preview STATE] [--cycle]
+    ├── main_ui.py          # QGuiApplication + QML engine
+    ├── win32.py            # ctypes: window styles, click-through, mask, acrylic, DPI
+    ├── constants.py        # Badge texts and other display wording
+    ├── bridge.py           # QObject exposing whitelisted properties to QML
+    ├── ipc_client.py       # WebSocket client thread, reconnect, validation -> Qt signals
+    ├── mock_events.py      # Scripted scenarios covering every state
+    ├── qml/                # Island, Glow, Waveform, Badges, StopButton, LatencyStrip
+    └── assets/             # Original glow image (generated by scripts/make_glow.py)
+scripts/mock_backend.py     # Plays mock scenarios over the real WebSocket + token path
 ```
 
-The global emergency-stop listener lives in `security/emergency_stop.py` and runs independently of the UI.
+The global emergency-stop listener stays in `security/emergency_stop.py`, independent of the UI.
 
 ---
 
-### 30.8 UI Build Order
+### 30.8 UI Build Order (Phase 1)
 
-1. **Static prototype:** window with correct shape, transparency, always-on-top, and click-through.
-2. **Glass and glow:** blur background, border, shadow, animated gradient.
-3. **State machine:** all states switchable with a debug key.
-4. **Animations:** spring-like expansion and contraction between states.
-5. **Components:** waveform, step list, approval card, STOP button.
-6. **Mock events:** drive every state from fake JSON events.
-7. **Connect to the backend:** after Phase 1 (voice) works, feed it real states and audio levels.
-8. **Connect approvals and STOP:** after the tool and security layers exist, wire up real approval requests with ID and hash binding, and the emergency stop.
+Voice-loop steps have priority; U-steps run alongside them using mock events.
+
+| Step | Deliverable | Preview |
+|---|---|---|
+| U1 | Window shell: pill shape, position, always on top, no taskbar icon, no focus, click-through | `python -m app.ui --preview idle`; measure idle RAM/CPU |
+| U2 | Glass, border, highlight, shadow, rotating glow; acrylic vs dark-glass decision (about one day) | `--preview listening` |
+| U3 | State machine and spring transitions | `--cycle` |
+| U4 | Waveform, text areas, badges, STOP, latency strip, ready dot | `--preview speaking` etc. |
+| U5 | `app/events.py` + tests, in-process mock scenario | `--mock` |
+| U6 | Event server, token check, UI client, `scripts/mock_backend.py`, kill/restart tests both ways | real WebSocket path |
+| U7 | After voice step 7: publish real events, latency from `TurnTimer`, STOP uses the shared cancel path | live |
+| U8 | Demo features: warm-up + Ready, push-to-talk hotkey, typed terminal input, demo checklist | 10-turn rehearsal with the UI, measured |
+
+Later phases: step list and approval card, with ID and hash binding.
 
 ---
 
@@ -1411,8 +1456,9 @@ The global emergency-stop listener lives in `security/emergency_stop.py` and run
 | Area | Target |
 |---|---|
 | Animation | Smooth 60 fps during transitions |
-| Idle usage | Very low CPU and RAM while idle |
+| Idle usage | About 0% CPU and at most 120 MB working set while idle (measured, reported) |
 | Responsiveness | State change appears within about 100 ms of the event |
-| Emergency stop | Hotkey and STOP button respond immediately |
+| Isolation | Killing the UI does not interrupt the voice loop; killing the backend makes the UI show an error and go idle |
+| Emergency stop | Hotkey works with the UI closed; STOP button responds immediately |
+| Channel | Wrong or missing token, or any `Origin` header, is refused |
 | Safety | Approval cannot be triggered or spoofed by model-generated or external text |
-| Look | Consistent glass, glow, and motion across all states |

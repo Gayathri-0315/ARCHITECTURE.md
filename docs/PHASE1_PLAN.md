@@ -1,7 +1,8 @@
 # Phase 1 Plan: Offline Voice Loop
 
 Approved 2026-10-31. Scope: wake word -> VAD -> STT -> LLM -> TTS -> back to listening.
-Out of scope: tools, JEV, Laya, security engine, memory, web search, floating UI.
+Out of scope: tools, JEV, Laya, security engine, memory, web search.
+In scope since 2026-11-02: a display-only island overlay (UI track below).
 Everything runs offline at runtime; internet is needed once for downloads.
 
 ## Hardware (measured 2026-10-29)
@@ -89,7 +90,52 @@ LLM candidates: `qwen2.5:3b-instruct-q4_K_M` (primary), `llama3.2:1b-instruct-q4
 ## Step 2 notes (2026-10-31)
 
 - Wake model files live in `models/openwakeword/` (gitignored), fetched once by `scripts/download_models.py --wake`. That download also brings `silero_vad.onnx`, which step 3 reuses.
-- `WAKE_WORD_MODEL` accepts a pretrained name or a path to a custom `.onnx`; the spoken phrase shown to the user is derived from the file name. For the custom phrase in step 9, the output file should be named `hey_prism.onnx` so the derived phrase reads "hey prism".
+- `WAKE_WORD_MODEL` accepts a pretrained name or a path to a custom `.onnx`; the spoken phrase shown to the user is derived from the file name. A custom model's file name becomes the displayed phrase, so name it after the phrase with underscores.
 - The 2 s refractory period is measured in audio time, not wall time, and the model is reset after each detection so one utterance fires once.
 - Measured on this laptop: inference 4.6 to 5.5 ms mean per 80 ms chunk; model load 5.6 to 7.3 s, mostly the openwakeword import. Step 7 should load it once at startup, in parallel with the other models.
 - Offline check with synthetic Windows voices: both "hey jarvis" samples detected (0.93, 0.83), four other phrases, silence and noise all below 0.08.
+
+## Step 3 notes (2026-10-31)
+
+- Plan change: step 3 does not save `logs/last_utterance.wav`. Raw audio is never written to disk (step 1 rule); the utterance is returned in memory and step 4 transcribes it directly.
+- Silero VAD v4 runs via onnxruntime on 512-sample (32 ms) chunks; no torch at runtime. Measured 0.5 to 0.8 ms per chunk.
+- Endpointing: start after 96 ms above `VAD_THRESHOLD` (0.5), end after `VAD_SILENCE_MS` (700) below threshold minus 0.15, max `VAD_MAX_UTTERANCE_S` (15), give up after `VAD_START_TIMEOUT_S` (5) without speech. 300 ms pre-roll, 200 ms tail.
+- Offline check on synthesized sentences, with and without background noise: utterance length within 0 to 90 ms of the true length, start within about 35 ms, end decided 704 ms after speech stopped. Silence and noise produced no utterance.
+- Latency note: the user perceives response time from when they stop talking, so the end-of-speech delay (about 700 ms) adds to the step 7 headline. Lowering `VAD_SILENCE_MS` to 500 is the first lever if the full loop runs long, at the cost of cutting off slow speakers.
+
+## Plan change (2026-10-31): custom wake word moved before step 4 (gate superseded 2026-11-02, see below)
+
+- Step 9 now runs right after step 3. Step 4 (STT) does not start until the custom wake model passes
+  `scripts/eval_wake_word.py`: at least 18 of 20 spoken attempts and 0 false triggers in 5 minutes.
+- The phrase lives only in configuration (`WAKE_WORD_MODEL`, set in `.env`) and in the model file name.
+  No code, test, log template or doc names it; tests use neutral example names.
+- `WAKE_WORD_FALLBACK_MODEL` (default `hey_jarvis`) is used automatically while the configured model
+  file is missing, and the self-test warns when that happens.
+- Custom models are validated on load: input `[batch, 16, 96]`, single score output.
+- Training guide and fallback options: `docs/CUSTOM_WAKE_WORD.md`.
+
+## Plan change (2026-11-02): wake-word gate no longer blocks step 4
+
+- The custom wake model is a separate track. Passing `scripts/eval_wake_word.py` (at least 18 of 20
+  detections and an acceptable false-trigger count) only decides whether the custom model replaces the
+  fallback `hey_jarvis` in `WAKE_WORD_MODEL`. Step 4 and later steps do not wait for it.
+- A demo may use `hey_jarvis` if the custom model has not passed.
+
+## UI track (approved 2026-11-02)
+
+Live demo prototype of Phase 1 with a display-only island overlay. Full spec: docs/ARCHITECTURE.md section 30.
+Voice steps have priority; U-steps run alongside them with mock events. One step at a time, each confirmed.
+
+| Step | Deliverable | Verify |
+|---|---|---|
+| U1 | Window shell: pill, top-center, always on top, no taskbar icon, no focus, click-through | `python -m app.ui --preview idle`; idle RAM/CPU measured |
+| U2 | Glass, border, highlight, shadow, rotating glow; acrylic time-boxed to about one day, else dark glass | `--preview listening`; decision reported |
+| U3 | State machine, spring transitions | `--cycle`, smooth at 60 fps |
+| U4 | Waveform, text areas, badges, STOP, latency strip, ready dot | `--preview <state>` |
+| U5 | `app/events.py` schema + tests, in-process mock scenario | `--mock`, `pytest` |
+| U6 | Event server (127.0.0.1, token, Origin rejection), UI client, `scripts/mock_backend.py` | token tests; kill UI / kill backend tests |
+| U7 | After step 7: real events, latency strip from `TurnTimer`, STOP shares the Ctrl+Alt+Q cancel path | live turns |
+| U8 | Warm-up + Ready, push-to-talk hotkey (press to start), typed terminal input, demo checklist | 10-turn rehearsal with UI, measured |
+
+Decisions: PySide6 (`PySide6-Essentials`) + Qt Quick. Safety badge reads "No actions - Local only" until the
+security engine exists. Typed input lives in the backend terminal; the UI sends only `stop_request`.
