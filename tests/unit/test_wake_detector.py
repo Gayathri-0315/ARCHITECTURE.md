@@ -3,9 +3,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from voice.audio.buffer import FrameAccumulator
 from voice.wake_word.detector import (
     CHUNK_SAMPLES,
-    FrameAccumulator,
     InferenceStats,
     WakeTrigger,
     WakeWordDetector,
@@ -16,7 +16,7 @@ from voice.wake_word.models import resolve_wake_model
 
 # -- FrameAccumulator ---------------------------------------------------------------
 def test_accumulator_regroups_20ms_frames_into_80ms_chunks():
-    acc = FrameAccumulator()
+    acc = FrameAccumulator(CHUNK_SAMPLES)
     frames = [np.full(320, i, dtype=np.int16) for i in range(8)]
     out = []
     for f in frames:
@@ -195,6 +195,6 @@ def test_missing_custom_model_names_the_file(tmp_path: Path):
     d.mkdir()
     (d / "melspectrogram.onnx").write_bytes(b"x")
     (d / "embedding_model.onnx").write_bytes(b"x")
-    spec = resolve_wake_model(str(tmp_path / "hey_prism.onnx"), tmp_path)
+    spec = resolve_wake_model(str(tmp_path / "my_wake_word.onnx"), tmp_path)
     with pytest.raises(FileNotFoundError, match="custom wake word model not found"):
         load_openwakeword_model(spec)

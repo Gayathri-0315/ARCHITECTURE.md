@@ -66,6 +66,7 @@ class Settings:
     anthropic_api_key: Secret
     anthropic_model: str
     wake_word_model: str
+    wake_word_fallback_model: str
     wake_word_threshold: float
     stt_model: str
     tts_provider: str
@@ -76,6 +77,8 @@ class Settings:
     audio_block_ms: int
     vad_silence_ms: int
     vad_max_utterance_s: int
+    vad_threshold: float
+    vad_start_timeout_s: float
     emergency_hotkey: str
     log_level: str
     log_dir: Path
@@ -151,6 +154,7 @@ def load_settings(
         anthropic_api_key=Secret(env.get("ANTHROPIC_API_KEY", "").strip()),
         anthropic_model=_get_str(env, "ANTHROPIC_MODEL", "claude-opus-5-5"),
         wake_word_model=_get_str(env, "WAKE_WORD_MODEL", "hey_jarvis"),
+        wake_word_fallback_model=env.get("WAKE_WORD_FALLBACK_MODEL", "hey_jarvis").strip(),
         wake_word_threshold=_get_float(env, "WAKE_WORD_THRESHOLD", 0.5),
         stt_model=_get_str(env, "STT_MODEL", "base.en"),
         tts_provider=_get_str(env, "TTS_PROVIDER", "kokoro").lower(),
@@ -161,6 +165,8 @@ def load_settings(
         audio_block_ms=_get_int(env, "AUDIO_BLOCK_MS", 20),
         vad_silence_ms=_get_int(env, "VAD_SILENCE_MS", 700),
         vad_max_utterance_s=_get_int(env, "VAD_MAX_UTTERANCE_S", 15),
+        vad_threshold=_get_float(env, "VAD_THRESHOLD", 0.5),
+        vad_start_timeout_s=_get_float(env, "VAD_START_TIMEOUT_S", 5.0),
         emergency_hotkey=_get_str(env, "EMERGENCY_HOTKEY", "ctrl+alt+q").lower(),
         log_level=_get_str(env, "LOG_LEVEL", "INFO").upper(),
         log_dir=_resolve_dir(_get_str(env, "LOG_DIR", "logs")),
@@ -191,5 +197,9 @@ def _validate(s: Settings) -> None:
         raise SettingsError("VAD_SILENCE_MS must be at least 100")
     if s.vad_max_utterance_s < 1:
         raise SettingsError("VAD_MAX_UTTERANCE_S must be at least 1")
+    if not 0.15 < s.vad_threshold < 1.0:
+        raise SettingsError("VAD_THRESHOLD must be between 0.15 and 1 (exclusive)")
+    if s.vad_start_timeout_s <= 0:
+        raise SettingsError("VAD_START_TIMEOUT_S must be positive")
     if s.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR"):
         raise SettingsError(f"LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got {s.log_level!r}")

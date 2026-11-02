@@ -35,3 +35,27 @@ Each step adds its own section. Run from the project root with the venv active.
 | 2.5 | Read the summary line | inference mean under 20 ms; `Mic released cleanly: True` |
 | 2.6 | Stop one run with Ctrl+C and one with Ctrl+Alt+Q | both print `Mic released cleanly: True` |
 | 2.7 | If misses are frequent, retry 2.2 with `--threshold 0.35`; if false wakes occur, try `0.6` | record the best value for `WAKE_WORD_THRESHOLD` |
+
+## Step 3: voice activity detection and end of speech
+
+| # | Action | Pass when |
+|---|---|---|
+| 3.1 | `python -m scripts.check_vad`, press Enter, say one short sentence | one line `ended by silence`, spoke time roughly matches, end detected about 700 ms after you stopped |
+| 3.2 | Say a long sentence with a short pause in the middle (under half a second) | still one utterance, not split in two |
+| 3.3 | Press Enter and say nothing for 5 s | `ended by no_speech` |
+| 3.4 | Talk continuously for over 15 s | `ended by max_length` |
+| 3.5 | Start speaking immediately as you press Enter | first word is not cut off (the 300 ms pre-roll covers it; checked properly by STT in step 4) |
+| 3.6 | `python -m scripts.check_vad --wake`, say the wake word, then a sentence | utterance recorded after the wake word |
+| 3.7 | Typing, fan noise, music in the background | no `ended by silence` line unless someone speaks |
+| 3.8 | Stop with Ctrl+C and with Ctrl+Alt+Q | `Mic released cleanly: True`; no `.wav` files anywhere in the project |
+
+## Step 9 (moved before step 4): custom wake word acceptance
+
+| # | Action | Pass when |
+|---|---|---|
+| 9.1 | Train with `docs/CUSTOM_WAKE_WORD.md`, copy the `.onnx` into `models/` | file present |
+| 9.2 | `python -m scripts.eval_wake_word --model models/<model_name>.onnx` | loads; phrase shown matches the file name |
+| 9.3 | Positive phase: 20 attempts at normal distance | at least 18 `HIT` |
+| 9.4 | Negative phase: 5 minutes silent / talking / music | 0 `FALSE TRIGGER` |
+| 9.5 | Set `WAKE_WORD_MODEL=models/<model_name>.onnx` in `.env`, run `python -m app.main --selftest` | `wake_model` PASS naming the new file |
+| 9.6 | Temporarily rename the model file, rerun 9.5 | `wake_model` WARN, fallback in use; rename back |

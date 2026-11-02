@@ -22,7 +22,7 @@ from security.emergency_stop import EmergencyStop
 from voice.audio.devices import list_input_devices, resolve_input_device
 from voice.audio.mic import Microphone
 from voice.wake_word.detector import CHUNK_SAMPLES, WakeWordDetector
-from voice.wake_word.models import WakeModelError, resolve_wake_model
+from voice.wake_word.models import WakeModelError, resolve_wake_model, select_wake_model
 
 log = logging.getLogger("scripts.check_wake_word")
 CHUNK_MS = CHUNK_SAMPLES / 16.0
@@ -41,22 +41,29 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Wake word check on the live microphone")
     parser.add_argument("--seconds", type=float, default=None, help="stop automatically after N seconds")
     parser.add_argument("--threshold", type=float, default=None, help="override WAKE_WORD_THRESHOLD")
+    parser.add_argument("--model", help="model to run (pretrained name or .onnx path); default: configured model")
     args = parser.parse_args(argv)
 
     try:
         settings = load_settings()
-        spec = resolve_wake_model(settings.wake_word_model, settings.models_dir)
+        if args.model:
+            spec, note = resolve_wake_model(args.model, settings.models_dir), ""
+        else:
+            sel = select_wake_model(settings.wake_word_model, settings.wake_word_fallback_model, settings.models_dir)
+            spec, note = sel.spec, sel.note
     except (SettingsError, WakeModelError) as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 2
     setup_logging(settings.log_level, settings.log_dir)
     threshold = args.threshold if args.threshold is not None else settings.wake_word_threshold
 
+    if note:
+        print(f"NOTE: {note}")
     print(f"Loading wake word model {spec.model_path.name} ...")
     t_load = time.perf_counter()
     try:
         detector = WakeWordDetector(spec, threshold)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, WakeModelError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     load_ms = (time.perf_counter() - t_load) * 1000

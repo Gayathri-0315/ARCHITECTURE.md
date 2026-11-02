@@ -16,6 +16,13 @@ models/*
 logs/*
 !logs/.gitkeep
 *.wav
+*.flac
+*.mp3
+*.ogg
+*.m4a
+*.opus
+*.pcm
+*.raw
 
 # Editors / OS
 .vscode/

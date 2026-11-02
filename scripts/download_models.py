@@ -25,17 +25,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = load_settings()
         spec = resolve_wake_model(settings.wake_word_model, settings.models_dir)
+        specs = [spec]
+        if settings.wake_word_fallback_model:
+            specs.append(resolve_wake_model(settings.wake_word_fallback_model, settings.models_dir))
     except (SettingsError, WakeModelError) as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 2
 
     print(f"Downloading openWakeWord files to {spec.melspec_path.parent}")
     if not spec.pretrained:
-        print(f"Custom wake model {spec.model_path} is not downloaded; only feature and VAD models are.")
-    files = download_wake_models(spec)
+        print(f"Custom wake model {spec.model_path.name} is never downloaded; copy it into place yourself.")
+    files = download_wake_models(*specs)
     for f in files:
         print(f"  {f.name:<28} {f.stat().st_size / 1e6:6.2f} MB")
-    missing = spec.missing_files()
+    missing = [p for s in specs if s.pretrained for p in s.missing_files()]
     if missing:
         print("Still missing: " + ", ".join(str(p) for p in missing), file=sys.stderr)
         return 1

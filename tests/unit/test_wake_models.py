@@ -16,8 +16,8 @@ from voice.wake_word.models import (
     "name, phrase",
     [
         ("hey_jarvis_v0.1", "hey jarvis"),
-        ("hey_prism", "hey prism"),
-        ("Hey-Prism-v2", "hey prism"),
+        ("hello_computer", "hello computer"),
+        ("Hello-Computer-v2", "hello computer"),
         ("alexa_v0.1", "alexa"),
         ("computer", "computer"),
     ],
@@ -40,21 +40,21 @@ def test_pretrained_name_is_case_insensitive(tmp_path: Path):
 
 
 def test_custom_relative_path_resolves_to_project_root(tmp_path: Path):
-    spec = resolve_wake_model("models/hey_prism.onnx", tmp_path)
+    spec = resolve_wake_model("models/hello_computer.onnx", tmp_path)
     assert not spec.pretrained
-    assert spec.model_path == (PROJECT_ROOT / "models" / "hey_prism.onnx").resolve()
-    assert spec.display_phrase == "hey prism"
+    assert spec.model_path == (PROJECT_ROOT / "models" / "hello_computer.onnx").resolve()
+    assert spec.display_phrase == "hello computer"
 
 
 def test_custom_path_is_canonicalized(tmp_path: Path):
-    spec = resolve_wake_model(str(tmp_path / "a" / ".." / "hey_prism.onnx"), tmp_path)
-    assert spec.model_path == (tmp_path / "hey_prism.onnx").resolve()
+    spec = resolve_wake_model(str(tmp_path / "a" / ".." / "hello_computer.onnx"), tmp_path)
+    assert spec.model_path == (tmp_path / "hello_computer.onnx").resolve()
     assert ".." not in spec.model_path.parts
 
 
 def test_custom_path_must_be_onnx(tmp_path: Path):
     with pytest.raises(WakeModelError, match=".onnx"):
-        resolve_wake_model("models/hey_prism.tflite", tmp_path)
+        resolve_wake_model("models/hello_computer.tflite", tmp_path)
 
 
 @pytest.mark.parametrize("value", ["", "   ", "hey_siri"])

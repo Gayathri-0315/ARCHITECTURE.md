@@ -18,9 +18,9 @@ def test_defaults_without_env_file_or_environ():
 
 def test_env_file_is_read(tmp_path: Path):
     env = tmp_path / ".env"
-    env.write_text("WAKE_WORD_MODEL=models/hey_prism.onnx\nVAD_SILENCE_MS=900\n", encoding="utf-8")
+    env.write_text("WAKE_WORD_MODEL=models/my_wake_word.onnx\nVAD_SILENCE_MS=900\n", encoding="utf-8")
     s = load_settings(env_file=env, environ={})
-    assert s.wake_word_model == "models/hey_prism.onnx"
+    assert s.wake_word_model == "models/my_wake_word.onnx"
     assert s.vad_silence_ms == 900
 
 
@@ -71,6 +71,9 @@ def test_secret_repr_and_truthiness():
         ({"VAD_SILENCE_MS": "soon"}, "integer"),
         ({"AUDIO_SAMPLE_RATE": "44100"}, "16000"),
         ({"LOG_LEVEL": "LOUD"}, "LOG_LEVEL"),
+        ({"VAD_THRESHOLD": "0.1"}, "VAD_THRESHOLD"),
+        ({"VAD_START_TIMEOUT_S": "0"}, "VAD_START_TIMEOUT_S"),
+        ({"AUDIO_BLOCK_MS": "5"}, "AUDIO_BLOCK_MS"),
     ],
 )
 def test_invalid_values_raise(environ, match):

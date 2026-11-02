@@ -67,6 +67,45 @@ class RingBuffer:
         return np.concatenate((self._data[start:], self._data[: (start + n) % self.capacity]))
 
 
+class FrameAccumulator:
+    """Collects arbitrary-length int16 frames and emits fixed-size chunks.
+
+    The mic delivers 20 ms frames; models want other sizes (wake word 1280
+    samples, Silero VAD 512 samples).
+    """
+
+    def __init__(self, chunk_samples: int) -> None:
+        if chunk_samples <= 0:
+            raise ValueError("chunk_samples must be positive")
+        self.chunk_samples = chunk_samples
+        self._parts: list[np.ndarray] = []
+        self._pending = 0
+
+    @property
+    def pending(self) -> int:
+        return self._pending
+
+    def clear(self) -> None:
+        self._parts.clear()
+        self._pending = 0
+
+    def push(self, frame: np.ndarray) -> list[np.ndarray]:
+        frame = np.asarray(frame, dtype=np.int16).reshape(-1)
+        if frame.size:
+            self._parts.append(frame)
+            self._pending += frame.size
+        if self._pending < self.chunk_samples:
+            return []
+        data = np.concatenate(self._parts)
+        n_chunks = data.size // self.chunk_samples
+        cut = n_chunks * self.chunk_samples
+        chunks = [data[i : i + self.chunk_samples].copy() for i in range(0, cut, self.chunk_samples)]
+        rest = data[cut:]
+        self._parts = [rest] if rest.size else []
+        self._pending = rest.size
+        return chunks
+
+
 def ms_to_samples(ms: float, sample_rate: int) -> int:
     return int(round(ms * sample_rate / 1000.0))
 

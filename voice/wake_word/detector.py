@@ -19,46 +19,12 @@ from typing import Callable, Protocol
 
 import numpy as np
 
+from voice.audio.buffer import FrameAccumulator
 from voice.wake_word.models import WakeModelSpec
 
 log = logging.getLogger(__name__)
 
 CHUNK_SAMPLES = 1280  # 80 ms at 16 kHz, fixed by openWakeWord
-
-
-class FrameAccumulator:
-    """Collects arbitrary-length int16 frames and emits fixed-size chunks."""
-
-    def __init__(self, chunk_samples: int = CHUNK_SAMPLES) -> None:
-        if chunk_samples <= 0:
-            raise ValueError("chunk_samples must be positive")
-        self.chunk_samples = chunk_samples
-        self._parts: list[np.ndarray] = []
-        self._pending = 0
-
-    @property
-    def pending(self) -> int:
-        return self._pending
-
-    def clear(self) -> None:
-        self._parts.clear()
-        self._pending = 0
-
-    def push(self, frame: np.ndarray) -> list[np.ndarray]:
-        frame = np.asarray(frame, dtype=np.int16).reshape(-1)
-        if frame.size:
-            self._parts.append(frame)
-            self._pending += frame.size
-        if self._pending < self.chunk_samples:
-            return []
-        data = np.concatenate(self._parts)
-        n_chunks = data.size // self.chunk_samples
-        cut = n_chunks * self.chunk_samples
-        chunks = [data[i : i + self.chunk_samples].copy() for i in range(0, cut, self.chunk_samples)]
-        rest = data[cut:]
-        self._parts = [rest] if rest.size else []
-        self._pending = rest.size
-        return chunks
 
 
 class WakeTrigger:
@@ -136,6 +102,10 @@ def load_openwakeword_model(spec: WakeModelSpec) -> ScoreModel:
             if spec.pretrained or spec.model_path not in missing
             else f"custom wake word model not found: {spec.model_path}"
         )
+    if not spec.pretrained:
+        from voice.wake_word.models import validate_model_file
+
+        validate_model_file(spec.model_path)
     from openwakeword.model import Model
 
     return Model(
@@ -159,7 +129,7 @@ class WakeWordDetector:
         self.spec = spec
         self.model = model if model is not None else load_openwakeword_model(spec)
         self.trigger = WakeTrigger(threshold, patience, refractory_s)
-        self.accumulator = FrameAccumulator()
+        self.accumulator = FrameAccumulator(CHUNK_SAMPLES)
         self.stats = InferenceStats()
         self.clock = clock
         self.last_score = 0.0
